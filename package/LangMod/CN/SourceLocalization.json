@@ -1,0 +1,8 @@
+{
+  "SourceHobby.Whore.name": "风俗业",
+  "SourceElement.license_brothel.name": "风俗店许可证",
+  "SourceElement.license_brothel.detail": "提高风俗业居民服务收入价格的许可证。",
+  "SourceThing.990003.name": "风俗店立牌",
+  "SourceThing.990003.unit": "块",
+  "SourceThing.990003.detail": "指定风俗业工作区域的立牌。"
+}

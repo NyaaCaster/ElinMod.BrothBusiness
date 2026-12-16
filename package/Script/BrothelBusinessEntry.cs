@@ -1,0 +1,74 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using EModding.Helper.Runtime;
+using HarmonyLib;
+using UnityEngine;
+
+internal static class BrothelBusinessEntry
+{
+    private const string HarmonyId = "nyaacaster.brothelbusiness";
+    private static Harmony harmony;
+
+    public static void EScriptLoad()
+    {
+        if (harmony != null)
+        {
+            return;
+        }
+
+        try
+        {
+            harmony = new Harmony(HarmonyId);
+            RegisterCustomTrait();
+            harmony.PatchAll(Assembly.GetExecutingAssembly());
+            Debug.Log("[BrothelBusiness] P1 script entry loaded.");
+        }
+        catch (System.Exception exception)
+        {
+            harmony?.UnpatchSelf();
+            harmony = null;
+            UnregisterCustomTrait();
+            Debug.LogError("[BrothelBusiness] Script entry failed to load: " + exception);
+            throw;
+        }
+    }
+
+    public static void EScriptUnload()
+    {
+        harmony?.UnpatchSelf();
+        harmony = null;
+        UnregisterCustomTrait();
+        Debug.Log("[BrothelBusiness] P1 script entry unloaded.");
+    }
+
+    private static void RegisterCustomTrait()
+    {
+        ClearTraitCaches();
+        TypeInfo traitType = typeof(TraitSpotBrothel).GetTypeInfo();
+        TypeQualifier.Declared.Add(traitType);
+        ClassCache.modTypes.Add(traitType);
+    }
+
+    private static void UnregisterCustomTrait()
+    {
+        TypeInfo traitType = typeof(TraitSpotBrothel).GetTypeInfo();
+        TypeQualifier.Declared.Remove(traitType);
+        ClassCache.modTypes.Remove(traitType);
+        ClearTraitCaches();
+    }
+
+    private static void ClearTraitCaches()
+    {
+        string name = nameof(TraitSpotBrothel);
+        ClassCache.caches.dict.Remove(name);
+        FieldInfo cacheField = typeof(TypeQualifier).GetField("_qualifiedResults", BindingFlags.NonPublic | BindingFlags.Static);
+        var qualifiedTypes = cacheField?.GetValue(null) as IDictionary<string, Type>;
+        qualifiedTypes?.Remove(name);
+    }
+}
+
+public class TraitSpotBrothel : TraitSpot
+{
+    public override int radius => 4;
+}
