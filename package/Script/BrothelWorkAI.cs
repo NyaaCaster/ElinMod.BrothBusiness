@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -34,16 +34,47 @@ public sealed class AIWork_Whore : AIWork
 
     public override int destDist => 0;
 
+    public override IEnumerable<Status> Run()
+    {
+        yield return DoIdle(100);
+        if (owner.isRestrained)
+        {
+            yield return Cancel();
+            yield break;
+        }
+
+        if (BrothelRestockAction.CanRestock(owner))
+        {
+            yield return Do(new BrothelRestockAction(), KeepRunning);
+        }
+
+        SetDestPos();
+        if (destPos != null)
+        {
+            yield return DoGoto(destPos, destDist);
+        }
+
+        owner.Talk("work_" + sourceWork.talk);
+        yield return Do(GetWork(destPos ?? new Point(owner.pos)), KeepRunning);
+        yield return Restart();
+    }
+
+    private bool CanWork()
+    {
+        return !owner.isRestrained && owner.stamina.value >= BrothelBusinessRules.BaseStaminaCost
+            && BrothelBusinessRules.GetCurrentPlayerBranch(owner)?.owner == EClass._zone
+            && owner.IsAliveInCurrentZone && !owner.bio.IsUnderAge(owner);
+    }
+
     public override void SetDestPos()
     {
         selectedGuest = null;
         destPos = null;
         serviceAreaPoints.Clear();
         workPoints.Clear();
-        FactionBranch branch = BrothelBusinessRules.GetCurrentPlayerBranch(owner);
-        if (branch == null || branch.owner != EClass._zone || !owner.IsAliveInCurrentZone
-            || owner.bio.IsUnderAge(owner))
+        if (!CanWork())
         {
+            ScanStates.GetOrCreateValue(owner).Guest = null;
             return;
         }
 
@@ -54,18 +85,7 @@ public sealed class AIWork_Whore : AIWork
             return;
         }
 
-        Point boardPosition = destThing.pos.Copy();
-        Room boardRoom = boardPosition.cell.room;
-        serviceAreaPoints = spot.ListPoints(boardPosition, onlyPassable: true, allowChara: true)
-            .Where(point => point != null
-                && point.cell.HasFloor
-                && !point.cell.HasBlock
-                && !point.cell.blocked
-                && (boardRoom == null || point.cell.room == boardRoom)
-                && !point.Equals(boardPosition.x, boardPosition.z)
-                && owner.HasAccess(point))
-            .Select(point => point.Copy())
-            .ToList();
+        serviceAreaPoints = BrothelArea.Points(spot).Where(point => owner.HasAccess(point)).ToList();
         workPoints = serviceAreaPoints
             .Where(point => !point.HasChara || point.Equals(owner.pos.x, owner.pos.z))
             .ToList();
@@ -97,7 +117,7 @@ public sealed class AIWork_Whore : AIWork
 
     public override AIAct GetWork(Point p)
     {
-        if (selectedGuest == null
+        if (!CanWork() || selectedGuest == null
             || destThing == null || !destThing.ExistsOnMap || !destThing.IsInstalled
             || destPos == null || !owner.pos.Equals(destPos.x, destPos.z)
             || !serviceAreaPoints.Any(point => point.Equals(owner.pos.x, owner.pos.z))
@@ -118,8 +138,7 @@ public sealed class AIWork_Whore : AIWork
             variation = AI_Fuck.Variation.Normal,
             sell = true
         };
-        BrothelServiceSessions.Register(session, owner, selectedGuest, destThing);
-        return session;
+        return BrothelServiceSessions.Register(session, owner, selectedGuest, destThing) ? session : new AI_Idle();
     }
 
     private Chara FindGuest()
@@ -158,20 +177,7 @@ public sealed class AIWork_Whore : AIWork
 
     private bool IsEligibleGuest(Chara guest)
     {
-        if (guest == null
-            || guest == owner
-            || guest.memberType != FactionMemberType.Guest
-            || !guest.IsAliveInCurrentZone
-            || guest.IsDeadOrSleeping
-            || guest.bio.IsUnderAge(guest)
-            || guest.IsPC
-            || guest.IsPCParty
-            || IsPlayerHomeResident(guest)
-            || guest.IsInCombat
-            || guest.IsHostile(owner)
-            || guest.IsHostile(EClass.pc)
-            || BrothelServiceSessions.IsReserved(guest)
-            || guest.ai?.Current?.IsIdle != true)
+        if (!BrothelServiceSessions.CanSelectGuest(guest) || guest == owner || guest.IsHostile(owner))
         {
             return false;
         }
@@ -179,12 +185,6 @@ public sealed class AIWork_Whore : AIWork
         return guest.pos != null
             && serviceAreaPoints.Any(point => point.Equals(guest.pos.x, guest.pos.z))
             && workPoints.Any(point => point.Distance(guest.pos) <= 1);
-    }
-
-    private static bool IsPlayerHomeResident(Chara guest)
-    {
-        FactionBranch homeBranch = EClass.pc == null ? null : EClass.pc.homeBranch;
-        return homeBranch != null && homeBranch.members.Contains(guest);
     }
 
     private sealed class ScanState
@@ -197,7 +197,8 @@ public sealed class AIWork_Whore : AIWork
 internal static class BrothelServiceSessions
 {
     private static readonly ConditionalWeakTable<AI_Fuck, ServiceSession> Sessions = new();
-    private static readonly ConditionalWeakTable<Chara, WeakReference<AI_Fuck>> Reservations = new();
+    private static readonly ConditionalWeakTable<Chara, WeakReference<AI_Fuck>> Guests = new();
+    private static readonly ConditionalWeakTable<Chara, WeakReference<AI_Fuck>> Workers = new();
 
     [ThreadStatic]
     private static ServiceSession current;
@@ -208,84 +209,135 @@ internal static class BrothelServiceSessions
         set => current = value;
     }
 
-    public static void Register(AI_Fuck action, Chara worker, Chara guest, Thing board)
+    internal static bool Register(AI_Fuck action, Chara worker, Chara guest, Thing board, TraitShackle restraint = null)
     {
-        Sessions.Add(action, new ServiceSession(worker, guest, board));
-        Reservations.Remove(guest);
-        Reservations.Add(guest, new WeakReference<AI_Fuck>(action));
+        if (IsReserved(guest) || IsWorkerReserved(worker))
+        {
+            return false;
+        }
+
+        Sessions.Add(action, new ServiceSession(worker, guest, board, restraint));
+        Guests.Remove(guest);
+        Guests.Add(guest, new WeakReference<AI_Fuck>(action));
+        Workers.Remove(worker);
+        Workers.Add(worker, new WeakReference<AI_Fuck>(action));
+        return true;
     }
 
-    public static bool IsReserved(Chara guest)
+    internal static bool IsReserved(Chara guest) => IsReserved(Guests, guest);
+
+    internal static bool IsWorkerReserved(Chara worker) => IsReserved(Workers, worker);
+
+    private static bool IsReserved(ConditionalWeakTable<Chara, WeakReference<AI_Fuck>> reservations, Chara chara)
     {
-        return Reservations.TryGetValue(guest, out WeakReference<AI_Fuck> reference)
+        return reservations.TryGetValue(chara, out var reference)
             && reference.TryGetTarget(out AI_Fuck action)
-            && Sessions.TryGetValue(action, out ServiceSession session)
+            && Sessions.TryGetValue(action, out var session)
             && !session.Completed;
     }
 
-    public static void Release(AI_Fuck action)
+    internal static bool CanSelectGuest(Chara guest, bool newlyIdle = false)
     {
-        if (Sessions.TryGetValue(action, out ServiceSession session))
+        return IsEligibleGuest(guest, EClass.pc?.homeBranch)
+            && (newlyIdle || guest.ai?.Current?.IsIdle == true) && !IsReserved(guest);
+    }
+
+    private static bool IsEligibleGuest(Chara guest, FactionBranch branch)
+    {
+        return branch != null && guest != null && guest.IsAliveInCurrentZone
+            && guest.memberType == FactionMemberType.Guest && !guest.IsPC && !guest.IsPCParty
+            && !guest.bio.IsUnderAge(guest) && !branch.members.Contains(guest)
+            && !guest.IsDeadOrSleeping && !guest.isRestrained && !guest.IsInCombat && !guest.IsHostile(EClass.pc);
+    }
+
+    internal static void Release(AI_Fuck action)
+    {
+        if (Sessions.TryGetValue(action, out var session) && !session.Completed)
         {
             session.Completed = true;
-            if (Reservations.TryGetValue(session.Guest, out WeakReference<AI_Fuck> reference)
-                && reference.TryGetTarget(out AI_Fuck reserved) && reserved == action)
-            {
-                Reservations.Remove(session.Guest);
-            }
+            Guests.Remove(session.Guest);
+            Workers.Remove(session.Worker);
         }
     }
 
-    public static bool TryGet(AI_Fuck action, out ServiceSession session)
+    internal static bool TryGet(AI_Fuck action, out ServiceSession session)
     {
         return Sessions.TryGetValue(action, out session);
     }
 
     internal sealed class ServiceSession
     {
-        public ServiceSession(Chara worker, Chara guest, Thing board)
+        public ServiceSession(Chara worker, Chara guest, Thing board, TraitShackle restraint)
         {
             Worker = worker;
             Guest = guest;
             Board = board;
             BoardPosition = board.pos.Copy();
+            Branch = EClass.pc.homeBranch;
+            Restraint = restraint;
+            StaminaCost = restraint?.owner.id == "torture_horse"
+                ? BrothelBusinessRules.BaseStaminaCost * 120 / 100
+                : BrothelBusinessRules.BaseStaminaCost;
         }
 
         public Chara Worker { get; }
         public Chara Guest { get; }
         public Thing Board { get; }
         public Point BoardPosition { get; }
+        public FactionBranch Branch { get; }
+        public TraitShackle Restraint { get; }
+        public int StaminaCost { get; }
+        public BrothelSupply Supply { get; private set; }
+        public bool Started { get; private set; }
         public bool Completed { get; set; }
         public bool Finishing { get; set; }
         public int PriceLimit { get; set; }
 
-        public bool IsValid()
+        public bool IsValid(bool requireAdjacent = false, bool requireGuestInArea = true)
         {
-            FactionBranch branch = BrothelBusinessRules.GetCurrentPlayerBranch(Worker);
-            if (Completed || branch == null || branch.owner != EClass._zone
-                || !Worker.IsAliveInCurrentZone || !Guest.IsAliveInCurrentZone
-                || Worker.bio.IsUnderAge(Worker) || Guest.bio.IsUnderAge(Guest)
-                || Guest.memberType != FactionMemberType.Guest
-                || Guest.IsPC || Guest.IsPCParty || branch.members.Contains(Guest)
-                || Guest.IsHostile(Worker) || Guest.IsHostile(EClass.pc)
-                || Board == null || !Board.ExistsOnMap || !Board.IsInstalled
-                || !Board.pos.Equals(BoardPosition.x, BoardPosition.z)
-                || !(Board.trait is TraitSpotBrothel spot))
+            if (Completed || Branch != EClass.pc?.homeBranch || Branch?.owner != EClass._zone
+                || !Worker.IsAliveInCurrentZone || Worker.IsPCParty || Worker.IsInCombat
+                || Worker.bio.IsUnderAge(Worker) || !IsEligibleGuest(Guest, Branch)
+                || Guest.IsHostile(Worker) || !BrothelArea.IsBoard(Board)
+                || !Board.pos.Equals(BoardPosition.x, BoardPosition.z))
             {
                 return false;
             }
 
-            Room room = Board.pos.cell.room;
-            List<Point> points = spot.ListPoints(Board.pos, onlyPassable: true, allowChara: true);
-            return Contains(points, Worker.pos, room) && Contains(points, Guest.pos, room);
+            if (Restraint == null
+                ? Worker.isRestrained || BrothelBusinessRules.GetCurrentPlayerBranch(Worker) != Branch
+                    || !BrothelBusinessRules.HasBrothelWork(Worker)
+                : BrothelRestraints.GetDevice(Worker) != Restraint)
+            {
+                return false;
+            }
+
+            var points = BrothelArea.Points((TraitSpotBrothel)Board.trait);
+            return BrothelArea.Contains(points, Worker.pos)
+                && (Restraint != null || Worker.HasAccess(Worker.pos) && Worker.HasAccess(Guest.pos))
+                && (!requireGuestInArea || BrothelArea.Contains(points, Guest.pos))
+                && (!requireAdjacent || Worker.Dist(Guest) <= 1);
         }
 
-        private bool Contains(List<Point> points, Point position, Room room)
+        public bool TryStart()
         {
-            return position != null && !position.Equals(BoardPosition.x, BoardPosition.z)
-                && position.cell.HasFloor && !position.cell.HasBlock && !position.cell.blocked
-                && (room == null || position.cell.room == room) && Worker.HasAccess(position)
-                && points.Any(point => point.Equals(position.x, position.z));
+            if (Started || !IsValid(requireAdjacent: true)
+                || (Restraint == null && Worker.stamina.value < StaminaCost))
+            {
+                return false;
+            }
+
+            Started = true;
+            try
+            {
+                Supply = BrothelSupplies.Consume(Worker);
+                return true;
+            }
+            catch (Exception exception)
+            {
+                BrothelBusinessRules.LogError("Could not consume the service supply.", exception);
+                return false;
+            }
         }
     }
 }
@@ -302,17 +354,19 @@ internal sealed class BrothelServiceAction : AI_Fuck
     {
         try
         {
-            using (IEnumerator<Status> steps = base.Run().GetEnumerator())
+            if (BrothelServiceSessions.TryGet(this, out var session) && session.TryStart())
             {
-                while (BrothelServiceSessions.TryGet(this, out BrothelServiceSessions.ServiceSession session)
-                    && session.IsValid())
+                using (IEnumerator<Status> steps = base.Run().GetEnumerator())
                 {
-                    if (!steps.MoveNext())
+                    while (session.IsValid())
                     {
-                        yield break;
-                    }
+                        if (!steps.MoveNext())
+                        {
+                            yield break;
+                        }
 
-                    yield return steps.Current;
+                        yield return steps.Current;
+                    }
                 }
             }
 

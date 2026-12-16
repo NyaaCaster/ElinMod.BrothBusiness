@@ -22,7 +22,7 @@ internal static class BrothelBusinessEntry
             harmony = new Harmony(HarmonyId);
             RegisterCustomTrait();
             harmony.PatchAll(Assembly.GetExecutingAssembly());
-            Debug.Log("[BrothelBusiness] P1 script entry loaded.");
+            Debug.Log("[BrothelBusiness] P2 script entry loaded.");
         }
         catch (System.Exception exception)
         {
@@ -39,7 +39,7 @@ internal static class BrothelBusinessEntry
         harmony?.UnpatchSelf();
         harmony = null;
         UnregisterCustomTrait();
-        Debug.Log("[BrothelBusiness] P1 script entry unloaded.");
+        Debug.Log("[BrothelBusiness] P2 script entry unloaded.");
     }
 
     private static void RegisterCustomTrait()

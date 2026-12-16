@@ -76,7 +76,7 @@ Finish 最初以 1/2 概率将结果标记为正向。随后目标对玩家执�
 
 `IsSacredLovemaking` 对本行为可能为真，例如目标已婚时。但其将 `flag` 强制改为正向的代码位于 `chara != EClass.pc` 的 NPC 结算分支内。本流程的 `chara` 是玩家，因此这段强制正向逻辑不会执行。结尾仍可能调用 `chara.Say("tender_hug", chara, chara2)`。
 
-若至少一方属于玩家派系或队伍，双方各消耗随机耐力，计算式分别为 `-5 - rnd(stamina.max / 10 + 1)` 与 `-5 - rnd(stamina.max / 20 + 1)`。本流程属于此条件。完成后若玩家是任一参与者，增加玩家统计 `kimo` 1。
+若至少一方属于玩家队伍（`IsPCParty`），双方各消耗随机耐力，计算式分别为 `-5 - rnd(stamina.max / 10 + 1)` 与 `-5 - rnd(stamina.max / 20 + 1)`。本流程属于此条件。完成后若玩家是任一参与者，增加玩家统计 `kimo` 1。
 
 ## 简中对话与用户可见台词
 

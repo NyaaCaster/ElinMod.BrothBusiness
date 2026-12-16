@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
+using System.Reflection.Emit;
 using HarmonyLib;
 using UnityEngine;
 
@@ -7,6 +10,7 @@ internal static class BrothelBusinessRules
 {
     internal const int WorkId = 990001;
     internal const int PolicyId = 990002;
+    internal const int BaseStaminaCost = 10;
     private const string LogPrefix = "[BrothelBusiness] ";
 
     internal static bool HasBrothelWork(Chara chara)
@@ -73,8 +77,7 @@ internal static class BrothelWhorePricePatch
             return;
         }
 
-        FactionBranch branch = BrothelBusinessRules.GetCurrentPlayerBranch(session.Worker);
-        double adjusted = Math.Floor(__result * BrothelBusinessRules.GetPriceFactor(branch));
+        double adjusted = Math.Floor(__result * BrothelBusinessRules.GetPriceFactor(session.Branch));
         __result = (int)Math.Min(int.MaxValue, Math.Max(0.0, adjusted));
         session.PriceLimit = __result;
     }
@@ -83,6 +86,63 @@ internal static class BrothelWhorePricePatch
 [HarmonyPatch(typeof(AI_Fuck), nameof(AI_Fuck.Finish))]
 internal static class BrothelFinishPatch
 {
+    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+    {
+        var code = instructions.ToList();
+        MethodInfo rnd = AccessTools.Method(typeof(EClass), nameof(EClass.rnd), new[] { typeof(int) });
+        MethodInfo skip = AccessTools.Method(typeof(BrothelFinishPatch), nameof(SkipDisease));
+        var matches = new List<int>();
+        for (int i = 2; i + 13 < code.Count; i++)
+        {
+            if (code[i].LoadsConstant(15L)
+                && code[i + 1].Calls(rnd)
+                && IsTrueBranch(code[i + 2])
+                && code[i + 4].LoadsConstant(1216L)
+                && code[i + 6].operand is MethodInfo hasElement && hasElement.Name == "HasElement"
+                && IsTrueBranch(code[i + 7])
+                && code[i + 9].LoadsConstant(200L)
+                && code[i + 11].operand is MethodInfo add && add.Name == "AddCondition"
+                && add.IsGenericMethod && add.GetGenericArguments()[0] == typeof(ConDisease)
+                && code[i + 12].opcode == OpCodes.Pop
+                && code[i + 13].labels.Contains((Label)code[i + 2].operand)
+                && code[i + 13].labels.Contains((Label)code[i + 7].operand))
+            {
+                matches.Add(i);
+            }
+        }
+
+        if (matches.Count != 1)
+        {
+            throw new InvalidOperationException("AI_Fuck.Finish: expected one ConDisease branch for Elin 0.23.362.1.");
+        }
+
+        int entry = matches[0];
+        var loadAction = new CodeInstruction(OpCodes.Ldarg_0);
+        loadAction.labels.AddRange(code[entry].labels);
+        loadAction.blocks.AddRange(code[entry].blocks);
+        code[entry].labels.Clear();
+        code[entry].blocks.Clear();
+        code.InsertRange(entry, new[]
+        {
+            loadAction, new CodeInstruction(OpCodes.Call, skip),
+            new CodeInstruction(OpCodes.Brtrue, code[entry + 2].operand)
+        });
+        return code;
+    }
+
+    private static bool IsTrueBranch(CodeInstruction instruction)
+    {
+        return instruction.opcode == OpCodes.Brtrue || instruction.opcode == OpCodes.Brtrue_S;
+    }
+
+    private static bool SkipDisease(AI_Fuck action)
+    {
+        return action.variation == AI_Fuck.Variation.Normal
+            && BrothelServiceSessions.TryGet(action, out var session)
+            && session == BrothelServiceSessions.Current
+            && session.Supply == BrothelSupply.Condom;
+    }
+
     private static bool Prefix(AI_Fuck __instance, ref FinishState __state)
     {
         __state = new FinishState(BrothelServiceSessions.Current);
@@ -97,7 +157,7 @@ internal static class BrothelFinishPatch
             return false;
         }
 
-        if (session.Completed || !session.IsValid())
+        if (!session.Started || !session.IsValid(requireAdjacent: true))
         {
             BrothelServiceSessions.Release(__instance);
             return false;
@@ -151,7 +211,7 @@ internal static class BrothelFinishPatch
         long currencyIncrease = (long)worker.GetCurrency() - state.CurrencyBefore;
         long allowanceIncrease = (long)worker.c_allowance - state.AllowanceBefore;
         long amount = currencyIncrease + allowanceIncrease;
-        FactionBranch branch = BrothelBusinessRules.GetCurrentPlayerBranch(worker);
+        FactionBranch branch = state.Session.Branch;
 
         if (amount <= 0)
         {
@@ -177,40 +237,15 @@ internal static class BrothelFinishPatch
 
         worker.c_allowance -= (int)allowanceIncrease;
         branch.incomeShop += (int)amount;
-        CreateServiceProducts(worker, 1);
-    }
-
-    internal static void CreateServiceProducts(Chara worker, int count, bool effect = true)
-    {
-        if (worker == null || count <= 0)
-        {
-            return;
-        }
-
         try
         {
-            Thing egg = worker.MakeEgg(effect: effect, num: count, addToZone: false);
-            if (egg != null)
-            {
-                worker.TryPutShared(egg);
-            }
+            var products = new BrothelServiceProducts();
+            products.Roll(state.Session.Supply);
+            products.Store(worker, effect: true);
         }
-        catch (Exception exception)
+        finally
         {
-            BrothelBusinessRules.LogError("Could not create or store service eggs.", exception);
-        }
-
-        try
-        {
-            Thing milk = worker.MakeMilk(effect: effect, num: count, addToZone: false);
-            if (milk != null)
-            {
-                worker.TryPutShared(milk);
-            }
-        }
-        catch (Exception exception)
-        {
-            BrothelBusinessRules.LogError("Could not create or store service milk.", exception);
+            worker.stamina.Mod(-state.Session.StaminaCost);
         }
     }
 
@@ -234,7 +269,8 @@ internal static class BrothelDailyOutcomePatch
 {
     private static void Postfix(FactionBranch __instance, VirtualDate date)
     {
-        if (date.IsRealTime || EClass.pc == null || __instance != EClass.pc.homeBranch)
+        if (date.IsRealTime || EClass.pc == null || __instance != EClass.pc.homeBranch
+            || EClass._zone != __instance.owner || EClass._map == null)
         {
             return;
         }
@@ -254,7 +290,12 @@ internal static class BrothelDailyOutcomePatch
         double priceFactor = BrothelBusinessRules.GetPriceFactor(branch);
         long dailyIncome = 0;
 
-        foreach (Chara worker in branch.members.ToArray())
+        var workers = branch.members.Concat(EClass._map.charas.Where(BrothelRestraints.IsWorking))
+            .Where(worker => worker != null)
+            .GroupBy(worker => worker.uid)
+            .Select(group => group.First())
+            .ToArray();
+        foreach (Chara worker in workers)
         {
             if (worker == null || worker.IsPC || worker.IsPCParty || worker.isDead || !worker.ExistsOnMap
                 || worker.currentZone != branch.owner || worker.bio.IsUnderAge(worker))
@@ -263,11 +304,12 @@ internal static class BrothelDailyOutcomePatch
             }
 
             Hobby work = worker.ListWorks().FirstOrDefault(item => item.id == BrothelBusinessRules.WorkId);
-            if (work == null)
+            if (work == null && !BrothelRestraints.IsWorking(worker))
             {
                 continue;
             }
 
+            work ??= new Hobby { id = BrothelBusinessRules.WorkId };
             long efficiency = Math.Max(0L, (long)work.GetEfficiency(worker) * branch.GetProductBonus(worker) / 100L);
             double services = 3.0 * efficiency / 100.0;
             long unitPrice = Math.Min(Math.Max((long)worker.CHA * 6L, 20L), 120L);
@@ -275,16 +317,18 @@ internal static class BrothelDailyOutcomePatch
             dailyIncome = Math.Min(int.MaxValue, dailyIncome + (long)Math.Min(int.MaxValue, income));
 
             int wholeCount = (int)Math.Min(int.MaxValue, Math.Floor(services));
-            double fraction = services - wholeCount;
-            if (wholeCount < int.MaxValue && fraction > 0.0 && EClass.rnd(100) < fraction * 100.0)
+            int remainder = (int)((efficiency % 100L) * 3L % 100L);
+            if (wholeCount < int.MaxValue && remainder > 0 && EClass.rnd(100) < remainder)
             {
                 wholeCount++;
             }
 
-            if (wholeCount > 0)
+            var products = new BrothelServiceProducts();
+            for (int i = 0; i < wholeCount; i++)
             {
-                BrothelFinishPatch.CreateServiceProducts(worker, wholeCount, effect: false);
+                products.Roll(BrothelSupplies.Consume(worker));
             }
+            products.Store(worker, effect: false);
         }
 
         if (dailyIncome <= 0)
