@@ -13,5 +13,7 @@
   "SourceThing.990005.detail": "放入背包，在风俗业服务中消耗，防止一次服务产蛋和发生疾病，并收集精液。",
   "SourceThing.990006.name": "避孕药",
   "SourceThing.990006.unit": "片",
-  "SourceThing.990006.detail": "放入背包，在风俗业服务中消耗，防止一次服务后产蛋。"
+  "SourceThing.990006.detail": "放入背包，在风俗业服务中消耗，防止一次服务后产蛋。",
+  "SourceChara.bb_catherine.name": "凯瑟琳",
+  "SourceChara.bb_catherine.aka": "风俗店主"
 }

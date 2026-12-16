@@ -8,6 +8,11 @@ using UnityEngine;
 internal static class BrothelBusinessEntry
 {
     private const string HarmonyId = "nyaacaster.brothelbusiness";
+    private static readonly TypeInfo[] CustomTraits =
+    {
+        typeof(TraitSpotBrothel).GetTypeInfo(),
+        typeof(TraitBrothelBusiness).GetTypeInfo()
+    };
     private static Harmony harmony;
 
     public static void EScriptLoad()
@@ -22,7 +27,7 @@ internal static class BrothelBusinessEntry
             harmony = new Harmony(HarmonyId);
             RegisterCustomTrait();
             harmony.PatchAll(Assembly.GetExecutingAssembly());
-            Debug.Log("[BrothelBusiness] P3 script entry loaded.");
+            Debug.Log("[BrothelBusiness] P4 script entry loaded.");
         }
         catch (System.Exception exception)
         {
@@ -39,28 +44,31 @@ internal static class BrothelBusinessEntry
         harmony?.UnpatchSelf();
         harmony = null;
         UnregisterCustomTrait();
-        Debug.Log("[BrothelBusiness] P3 script entry unloaded.");
+        Debug.Log("[BrothelBusiness] P4 script entry unloaded.");
     }
 
     private static void RegisterCustomTrait()
     {
-        ClearTraitCaches();
-        TypeInfo traitType = typeof(TraitSpotBrothel).GetTypeInfo();
-        TypeQualifier.Declared.Add(traitType);
-        ClassCache.modTypes.Add(traitType);
+        foreach (TypeInfo traitType in CustomTraits)
+        {
+            ClearTraitCaches(traitType.Name);
+            TypeQualifier.Declared.Add(traitType);
+            ClassCache.modTypes.Add(traitType);
+        }
     }
 
     private static void UnregisterCustomTrait()
     {
-        TypeInfo traitType = typeof(TraitSpotBrothel).GetTypeInfo();
-        TypeQualifier.Declared.Remove(traitType);
-        ClassCache.modTypes.Remove(traitType);
-        ClearTraitCaches();
+        foreach (TypeInfo traitType in CustomTraits)
+        {
+            TypeQualifier.Declared.Remove(traitType);
+            ClassCache.modTypes.Remove(traitType);
+            ClearTraitCaches(traitType.Name);
+        }
     }
 
-    private static void ClearTraitCaches()
+    private static void ClearTraitCaches(string name)
     {
-        string name = nameof(TraitSpotBrothel);
         ClassCache.caches.dict.Remove(name);
         FieldInfo cacheField = typeof(TypeQualifier).GetField("_qualifiedResults", BindingFlags.NonPublic | BindingFlags.Static);
         var qualifiedTypes = cacheField?.GetValue(null) as IDictionary<string, Type>;
