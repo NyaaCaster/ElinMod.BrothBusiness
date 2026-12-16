@@ -3,6 +3,15 @@ using System.Linq;
 
 internal sealed class BrothelRestockAction : AIAct
 {
+    private readonly Thing board;
+    private readonly int assignedUid;
+
+    internal BrothelRestockAction(Thing board, int assignedUid)
+    {
+        this.board = board;
+        this.assignedUid = assignedUid;
+    }
+
     internal static bool CanRestock(Chara worker)
     {
         return worker != null && !worker.isRestrained && worker.IsAliveInCurrentZone
@@ -14,7 +23,6 @@ internal sealed class BrothelRestockAction : AIAct
 
     public override IEnumerable<Status> Run()
     {
-        Thing board = EClass._map.FindThing("brothel", owner);
         if (!BrothelArea.IsBoard(board))
         {
             yield break;
@@ -22,6 +30,8 @@ internal sealed class BrothelRestockAction : AIAct
 
         Point origin = board.pos.Copy();
         isFail = () => !CanRestock(owner) || !BrothelArea.IsBoard(board)
+            || BrothelWorkerSettings.BoardUid(owner) != assignedUid
+            || !BrothelArea.WorkBoards(owner).Contains(board)
             || !board.pos.Equals(origin.x, origin.z);
 
         foreach (string id in new[] { BrothelSupplies.CondomId, BrothelSupplies.PillId })

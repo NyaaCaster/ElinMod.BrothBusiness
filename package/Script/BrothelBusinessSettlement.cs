@@ -15,7 +15,9 @@ internal static class BrothelBusinessRules
 
     internal static bool HasBrothelWork(Chara chara)
     {
-        return chara != null && chara.ListWorks().Any(work => work.id == WorkId);
+        // ListWorks reuses a shared list, including during work tooltip and scheduling enumeration.
+        return chara != null && chara.memberType != FactionMemberType.Livestock
+            && chara._works?.Contains(WorkId) == true;
     }
 
     internal static FactionBranch GetCurrentPlayerBranch(Chara worker)
@@ -72,12 +74,13 @@ internal static class BrothelWhorePricePatch
     private static void Postfix(Chara seller, Chara buyer, ref int __result)
     {
         BrothelServiceSessions.ServiceSession session = BrothelServiceSessions.Current;
-        if (session == null || session.Worker != seller || session.Guest != buyer)
+        if (session?.Service == null || session.Worker != seller || session.Guest != buyer)
         {
             return;
         }
 
-        double adjusted = Math.Floor(__result * BrothelBusinessRules.GetPriceFactor(session.Branch));
+        double adjusted = Math.Floor(__result * BrothelBusinessRules.GetPriceFactor(session.Branch)
+            * session.Service.Price / 100.0);
         __result = (int)Math.Min(int.MaxValue, Math.Max(0.0, adjusted));
         session.PriceLimit = __result;
     }
@@ -239,14 +242,46 @@ internal static class BrothelFinishPatch
         branch.incomeShop += (int)amount;
         try
         {
+            WriteTradeLog(state.Session, (int)amount);
             var products = new BrothelServiceProducts();
-            products.Roll(state.Session.Supply);
+            products.Roll(state.Session.Service, state.Session.Supply);
             products.Store(worker, effect: true);
         }
         finally
         {
             worker.stamina.Mod(-state.Session.StaminaCost);
         }
+    }
+
+    private static void WriteTradeLog(BrothelServiceSessions.ServiceSession session, int amount)
+    {
+        try
+        {
+            Msg.SayRaw(TradeLogText(session, amount));
+        }
+        catch (Exception exception)
+        {
+            BrothelBusinessRules.LogError("Could not show the service transaction message.", exception);
+        }
+        try
+        {
+            session.Branch.LogRaw(TradeLogText(session, amount));
+        }
+        catch (Exception exception)
+        {
+            BrothelBusinessRules.LogError("Could not write the home transaction log.", exception);
+        }
+    }
+
+    private static readonly BrothelText TradeTemplate = new(
+        "{0}花费{3}购买了{1}的『{2}』服务。",
+        "{0} paid {3} for {1}'s {2} service.",
+        "{0}は{1}の「{2}」サービスに{3}を支払った。");
+
+    private static string TradeLogText(BrothelServiceSessions.ServiceSession session, int amount)
+    {
+        return string.Format(TradeTemplate.Value, session.Guest.Name, session.Worker.Name,
+            session.Service.Name.Value, Lang._currency(amount, "money"));
     }
 
     private sealed class FinishState
@@ -303,17 +338,25 @@ internal static class BrothelDailyOutcomePatch
                 continue;
             }
 
-            Hobby work = worker.ListWorks().FirstOrDefault(item => item.id == BrothelBusinessRules.WorkId);
-            if (work == null && !BrothelRestraints.IsWorking(worker))
+            if (!BrothelArea.WorkBoards(worker).Any())
             {
                 continue;
             }
 
+            TraitShackle device = BrothelRestraints.GetDevice(worker);
+            BrothelWorkerSettings.InitializeRestraint(worker, device);
+            var choices = BrothelServices.Available(worker, device).ToArray();
+            if (choices.Length == 0)
+            {
+                continue;
+            }
+            Hobby work = worker.ListWorks().FirstOrDefault(item => item.id == BrothelBusinessRules.WorkId);
             work ??= new Hobby { id = BrothelBusinessRules.WorkId };
             long efficiency = Math.Max(0L, (long)work.GetEfficiency(worker) * branch.GetProductBonus(worker) / 100L);
             double services = 3.0 * efficiency / 100.0;
             long unitPrice = Math.Min(Math.Max((long)worker.CHA * 6L, 20L), 120L);
-            double income = Math.Round(services * unitPrice * priceFactor, MidpointRounding.AwayFromZero);
+            double averageMultiplier = choices.Sum(service => service.Price) / (100.0 * choices.Length);
+            double income = Math.Round(services * unitPrice * priceFactor * averageMultiplier, MidpointRounding.AwayFromZero);
             dailyIncome = Math.Min(int.MaxValue, dailyIncome + (long)Math.Min(int.MaxValue, income));
 
             int wholeCount = (int)Math.Min(int.MaxValue, Math.Floor(services));
@@ -326,7 +369,8 @@ internal static class BrothelDailyOutcomePatch
             var products = new BrothelServiceProducts();
             for (int i = 0; i < wholeCount; i++)
             {
-                products.Roll(BrothelSupplies.Consume(worker));
+                var service = choices[EClass.rnd(choices.Length)];
+                products.Roll(service, BrothelSupplies.Consume(worker));
             }
             products.Store(worker, effect: false);
         }

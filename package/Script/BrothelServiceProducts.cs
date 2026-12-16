@@ -45,21 +45,23 @@ internal sealed class BrothelServiceProducts
     internal int Milk { get; private set; }
     internal int Semen { get; private set; }
 
-    internal void Roll(BrothelSupply supply)
+    internal void Roll(BrothelServices.Service service, BrothelSupply supply)
     {
-        if (supply == BrothelSupply.None && EClass.rnd(100) < 10)
+        if (supply == BrothelSupply.None && Hit(service.Egg))
         {
             Eggs++;
         }
-        if (EClass.rnd(100) < 50)
+        if (Hit(service.Milk))
         {
             Milk++;
         }
-        if (supply == BrothelSupply.Condom || EClass.rnd(100) < 50)
+        if (supply == BrothelSupply.Condom || Hit(service.Semen))
         {
             Semen++;
         }
     }
+
+    private static bool Hit(int chance) => chance == 100 || chance > 0 && EClass.rnd(100) < chance;
 
     internal void Store(Chara worker, bool effect)
     {

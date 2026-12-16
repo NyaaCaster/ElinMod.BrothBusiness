@@ -22,7 +22,7 @@ internal static class BrothelBusinessEntry
             harmony = new Harmony(HarmonyId);
             RegisterCustomTrait();
             harmony.PatchAll(Assembly.GetExecutingAssembly());
-            Debug.Log("[BrothelBusiness] P2 script entry loaded.");
+            Debug.Log("[BrothelBusiness] P3 script entry loaded.");
         }
         catch (System.Exception exception)
         {
@@ -39,7 +39,7 @@ internal static class BrothelBusinessEntry
         harmony?.UnpatchSelf();
         harmony = null;
         UnregisterCustomTrait();
-        Debug.Log("[BrothelBusiness] P2 script entry unloaded.");
+        Debug.Log("[BrothelBusiness] P3 script entry unloaded.");
     }
 
     private static void RegisterCustomTrait()
@@ -71,4 +71,17 @@ internal static class BrothelBusinessEntry
 public class TraitSpotBrothel : TraitSpot
 {
     public override int radius => 4;
+
+    public override void TrySetAct(ActPlan plan)
+    {
+        base.TrySetAct(plan);
+        if (BrothelRestraints.IsAtPlayerHome() && BrothelArea.IsBoard(owner.Thing))
+        {
+            plan.TrySetAct(BrothelWorkUI.AssignLabel.Value, () =>
+            {
+                BrothelWorkUI.OpenAssignments(owner.Thing);
+                return false;
+            }, owner);
+        }
+    }
 }

@@ -23,6 +23,23 @@ internal static class BrothelHobbyGetAIPatch
     }
 }
 
+[HarmonyPatch(typeof(AIWork), nameof(AIWork.SetDestination))]
+internal static class BrothelWorkDestinationPatch
+{
+    private static bool Prefix(AIWork __instance, ref bool __result)
+    {
+        if (__instance is not AIWork_Whore || __instance.sourceWork.id != BrothelBusinessRules.WorkId)
+        {
+            return true;
+        }
+
+        __instance.destThing = BrothelArea.WorkBoards(__instance.owner, __instance.destArea)
+            .OrderBy(board => board.uid).FirstOrDefault();
+        __result = __instance.destThing != null;
+        return false;
+    }
+}
+
 public sealed class AIWork_Whore : AIWork
 {
     private static readonly ConditionalWeakTable<Chara, ScanState> ScanStates = new();
@@ -31,6 +48,8 @@ public sealed class AIWork_Whore : AIWork
     private List<Point> workPoints = new();
     private List<Point> serviceAreaPoints = new();
     private Chara selectedGuest;
+    private int assignedUid;
+    private Point boardOrigin;
 
     public override int destDist => 0;
 
@@ -43,9 +62,20 @@ public sealed class AIWork_Whore : AIWork
             yield break;
         }
 
-        if (BrothelRestockAction.CanRestock(owner))
+        ChooseBoard();
+        if (destThing == null)
         {
-            yield return Do(new BrothelRestockAction(), KeepRunning);
+            yield return Cancel();
+            yield break;
+        }
+        if (BrothelRestockAction.CanRestock(owner) && BrothelServices.Available(owner, null).Any())
+        {
+            yield return Do(new BrothelRestockAction(destThing, assignedUid), KeepRunning);
+        }
+        if (!BoardStillValid())
+        {
+            yield return Cancel();
+            yield break;
         }
 
         SetDestPos();
@@ -61,9 +91,33 @@ public sealed class AIWork_Whore : AIWork
 
     private bool CanWork()
     {
-        return !owner.isRestrained && owner.stamina.value >= BrothelBusinessRules.BaseStaminaCost
-            && BrothelBusinessRules.GetCurrentPlayerBranch(owner)?.owner == EClass._zone
-            && owner.IsAliveInCurrentZone && !owner.bio.IsUnderAge(owner);
+        return !owner.isRestrained && BrothelArea.CanAssign(owner) && !owner.IsInCombat
+            && BrothelServices.Available(owner, null, affordable: true).Any();
+    }
+
+    internal static void ClearGuest(Chara worker) => ScanStates.Remove(worker);
+
+    private void ChooseBoard()
+    {
+        var boards = BrothelArea.WorkBoards(owner, destArea).ToList();
+        Thing board = boards.Count == 0 ? null : boards[UnityEngine.Random.Range(0, boards.Count)];
+        int uid = BrothelWorkerSettings.BoardUid(owner);
+        ScanState scan = ScanStates.GetOrCreateValue(owner);
+        if (scan.Board != board || board != null && !board.pos.Equals(scan.Origin))
+        {
+            scan.Guest = null;
+            scan.Board = board;
+            scan.Origin = board?.pos.Copy();
+        }
+        destThing = board;
+        assignedUid = uid;
+        boardOrigin = board?.pos.Copy();
+    }
+
+    private bool BoardStillValid()
+    {
+        return boardOrigin != null && BrothelArea.IsBoard(destThing) && assignedUid == BrothelWorkerSettings.BoardUid(owner)
+            && destThing.pos.Equals(boardOrigin.x, boardOrigin.z) && BrothelArea.WorkBoards(owner).Contains(destThing);
     }
 
     public override void SetDestPos()
@@ -72,19 +126,16 @@ public sealed class AIWork_Whore : AIWork
         destPos = null;
         serviceAreaPoints.Clear();
         workPoints.Clear();
-        if (!CanWork())
+        if (boardOrigin == null)
         {
-            ScanStates.GetOrCreateValue(owner).Guest = null;
-            return;
+            ChooseBoard();
         }
-
-        destThing = EClass._map.FindThing(sourceWork.workTag, owner);
-
-        if (destThing == null || !destThing.ExistsOnMap || !destThing.IsInstalled || !(destThing.trait is TraitSpotBrothel spot))
+        if (!BoardStillValid())
         {
             return;
         }
 
+        var spot = (TraitSpotBrothel)destThing.trait;
         serviceAreaPoints = BrothelArea.Points(spot).Where(point => owner.HasAccess(point)).ToList();
         workPoints = serviceAreaPoints
             .Where(point => !point.HasChara || point.Equals(owner.pos.x, owner.pos.z))
@@ -95,30 +146,32 @@ public sealed class AIWork_Whore : AIWork
             return;
         }
 
-        selectedGuest = FindGuest();
+        if (CanWork())
+        {
+            selectedGuest = FindGuest();
+        }
+        else
+        {
+            ScanStates.GetOrCreateValue(owner).Guest = null;
+        }
         if (selectedGuest != null)
         {
             destPos = workPoints.Where(point => point.Distance(selectedGuest.pos) <= 1)
                 .OrderBy(point => point.Distance(owner.pos)).FirstOrDefault(IsReachable)?.Copy();
-            return;
+            if (destPos != null)
+            {
+                return;
+            }
+            selectedGuest = null;
         }
 
-        int start = UnityEngine.Random.Range(0, workPoints.Count);
-        for (int offset = 0; offset < workPoints.Count; offset++)
-        {
-            Point candidate = workPoints[(start + offset) % workPoints.Count];
-            if (IsReachable(candidate))
-            {
-                destPos = candidate.Copy();
-                break;
-            }
-        }
+        destPos = workPoints.OrderBy(point => point.Distance(owner.pos)).FirstOrDefault(IsReachable)?.Copy();
     }
 
     public override AIAct GetWork(Point p)
     {
         if (!CanWork() || selectedGuest == null
-            || destThing == null || !destThing.ExistsOnMap || !destThing.IsInstalled
+            || !BoardStillValid()
             || destPos == null || !owner.pos.Equals(destPos.x, destPos.z)
             || !serviceAreaPoints.Any(point => point.Equals(owner.pos.x, owner.pos.z))
             || owner.Dist(selectedGuest) > 1
@@ -189,6 +242,8 @@ public sealed class AIWork_Whore : AIWork
 
     private sealed class ScanState
     {
+        public Thing Board;
+        public Point Origin;
         public DateTime NextScan;
         public Chara Guest;
     }
@@ -227,6 +282,12 @@ internal static class BrothelServiceSessions
     internal static bool IsReserved(Chara guest) => IsReserved(Guests, guest);
 
     internal static bool IsWorkerReserved(Chara worker) => IsReserved(Workers, worker);
+
+    internal static bool HasStartedService(Chara worker)
+    {
+        return Workers.TryGetValue(worker, out var reference) && reference.TryGetTarget(out var action)
+            && Sessions.TryGetValue(action, out var session) && session.Started && !session.Completed;
+    }
 
     private static bool IsReserved(ConditionalWeakTable<Chara, WeakReference<AI_Fuck>> reservations, Chara chara)
     {
@@ -275,9 +336,7 @@ internal static class BrothelServiceSessions
             BoardPosition = board.pos.Copy();
             Branch = EClass.pc.homeBranch;
             Restraint = restraint;
-            StaminaCost = restraint?.owner.id == "torture_horse"
-                ? BrothelBusinessRules.BaseStaminaCost * 120 / 100
-                : BrothelBusinessRules.BaseStaminaCost;
+            AssignedUid = BrothelWorkerSettings.BoardUid(worker);
         }
 
         public Chara Worker { get; }
@@ -286,7 +345,9 @@ internal static class BrothelServiceSessions
         public Point BoardPosition { get; }
         public FactionBranch Branch { get; }
         public TraitShackle Restraint { get; }
-        public int StaminaCost { get; }
+        internal int AssignedUid { get; }
+        internal BrothelServices.Service Service { get; private set; }
+        public int StaminaCost { get; private set; }
         public BrothelSupply Supply { get; private set; }
         public bool Started { get; private set; }
         public bool Completed { get; set; }
@@ -307,6 +368,7 @@ internal static class BrothelServiceSessions
             if (Restraint == null
                 ? Worker.isRestrained || BrothelBusinessRules.GetCurrentPlayerBranch(Worker) != Branch
                     || !BrothelBusinessRules.HasBrothelWork(Worker)
+                    || !Started && BrothelWorkerSettings.BoardUid(Worker) != AssignedUid
                 : BrothelRestraints.GetDevice(Worker) != Restraint)
             {
                 return false;
@@ -321,12 +383,19 @@ internal static class BrothelServiceSessions
 
         public bool TryStart()
         {
-            if (Started || !IsValid(requireAdjacent: true)
-                || (Restraint == null && Worker.stamina.value < StaminaCost))
+            if (Started || !IsValid(requireAdjacent: true))
             {
                 return false;
             }
 
+            BrothelWorkerSettings.InitializeRestraint(Worker, Restraint);
+            var choices = BrothelServices.Available(Worker, Restraint, affordable: true).ToArray();
+            if (choices.Length == 0)
+            {
+                return false;
+            }
+            Service = choices[EClass.rnd(choices.Length)];
+            StaminaCost = Service.Cost(Restraint);
             Started = true;
             try
             {

@@ -8,12 +8,61 @@ internal static class BrothelArea
 {
     internal static bool IsBoard(Thing board)
     {
-        return board != null && board.ExistsOnMap && board.IsInstalled && board.trait is TraitSpotBrothel;
+        return board != null && board.id == "990003" && board.ExistsOnMap && board.IsInstalled
+            && board.trait is TraitSpotBrothel;
     }
 
     internal static IEnumerable<Thing> Boards()
     {
         return EClass._map.things.Where(IsBoard);
+    }
+
+    internal static bool CanAssign(Chara worker)
+    {
+        return BrothelRestraints.IsAtPlayerHome() && worker != null && worker.IsAliveInCurrentZone
+            && !worker.IsPC && !worker.IsPCParty && !worker.bio.IsUnderAge(worker)
+            && BrothelBusinessRules.GetCurrentPlayerBranch(worker) == EClass.pc.homeBranch
+            && BrothelBusinessRules.HasBrothelWork(worker);
+    }
+
+    internal static IEnumerable<Thing> WorkBoards(Chara worker, BaseArea within = null)
+    {
+        if (!BrothelRestraints.IsAtPlayerHome() || worker == null || !worker.IsAliveInCurrentZone)
+        {
+            yield break;
+        }
+
+        if (worker.isRestrained)
+        {
+            if (BrothelRestraints.GetDevice(worker) == null)
+            {
+                yield break;
+            }
+            foreach (Thing board in Boards())
+            {
+                if ((within == null || board.pos.HasRoomOrArea(within))
+                    && Contains(Points((TraitSpotBrothel)board.trait), worker.pos))
+                {
+                    yield return board;
+                }
+            }
+            yield break;
+        }
+
+        if (!CanAssign(worker))
+        {
+            yield break;
+        }
+        int assigned = BrothelWorkerSettings.BoardUid(worker);
+        foreach (Thing board in Boards())
+        {
+            if ((assigned == 0 || board.uid == assigned) && board.pos.IsPublicSpace()
+                && (within == null || board.pos.HasRoomOrArea(within))
+                && Points((TraitSpotBrothel)board.trait).Any(point => worker.HasAccess(point)))
+            {
+                yield return board;
+            }
+        }
     }
 
     internal static List<Point> Points(TraitSpotBrothel spot)
@@ -84,6 +133,7 @@ internal static class BrothelRestraints
 
         if (BrothelArea.Boards().Any(board => BrothelArea.Contains(BrothelArea.Points((TraitSpotBrothel)board.trait), worker.pos)))
         {
+            BrothelWorkerSettings.InitializeRestraint(worker, device);
             worker.SetAI(new BrothelRestrainedAction(device));
             return true;
         }
@@ -131,7 +181,9 @@ internal static class BrothelRestraintRefreshPatch
         }
         else if (__instance.isRestrained && BrothelRestraints.IsWorking(__instance))
         {
-            __instance.SetAI(new BrothelRestrainedAction(BrothelRestraints.GetDevice(__instance)));
+            TraitShackle device = BrothelRestraints.GetDevice(__instance);
+            BrothelWorkerSettings.InitializeRestraint(__instance, device);
+            __instance.SetAI(new BrothelRestrainedAction(device));
         }
     }
 }
@@ -229,6 +281,11 @@ internal sealed class BrothelVisitAction : AIAct
             TraitShackle device = BrothelRestraints.GetDevice(worker);
             if (device == null || worker.IsInCombat || worker.IsDeadOrSleeping
                 || guest.IsHostile(worker) || BrothelServiceSessions.IsWorkerReserved(worker))
+            {
+                continue;
+            }
+
+            if (!BrothelServices.Available(worker, device).Any())
             {
                 continue;
             }
