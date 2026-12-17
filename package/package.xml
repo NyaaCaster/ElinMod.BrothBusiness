@@ -4,5 +4,15 @@
   <id>nyaacaster.brothelbusiness</id>
   <author>NyaaCaster</author>
   <version>0.23.362.1</version>
-  <description>新增家园运营中的风俗店营业玩法，配套增加政策、居民工作、道具、设备</description>
+  <tags>General,Item,NPC</tags>
+  <visibility>Public</visibility>
+  <description>在 Elin 的家园领地经营风俗店。
+
+到特尔斐市长身边找风俗店主凯瑟琳，购买立牌配方、许可证计划书和账本。
+
+放置风俗店立牌划定区域，指派从事风俗业的成年居民接待访客。启用风俗店许可证可提高服务收入。
+
+居民可使用避孕药和安全套。通过风俗店账本查看营业记录、成员人气与开发度。
+
+区域内的枷锁、拘束具和三角木马拘束居民后，「训练」改为「服务项目」。</description>
 </Meta>
