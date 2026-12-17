@@ -14,6 +14,9 @@
   "SourceThing.990006.name": "避孕药",
   "SourceThing.990006.unit": "片",
   "SourceThing.990006.detail": "放入背包，在风俗业服务中消耗，防止一次服务后产蛋。",
+  "SourceThing.990007.name": "风俗店账本",
+  "SourceThing.990007.unit": "本",
+  "SourceThing.990007.detail": "这是显示风俗业工作居民情报的书。",
   "SourceChara.bb_catherine.name": "凯瑟琳",
   "SourceChara.bb_catherine.aka": "风俗店主"
 }

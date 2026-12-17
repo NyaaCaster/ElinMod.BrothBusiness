@@ -21,7 +21,7 @@ internal static class BrothelArea
     {
         return BrothelRestraints.IsAtPlayerHome() && worker != null && worker.IsAliveInCurrentZone
             && !worker.IsPC && !worker.IsPCParty && !worker.bio.IsUnderAge(worker)
-            && BrothelBusinessRules.GetCurrentPlayerBranch(worker) == EClass.pc.homeBranch
+            && BrothelBusinessRules.GetCurrentPlayerBranch(worker) == BrothelBusinessRules.ActivePlayerBranch
             && BrothelBusinessRules.HasBrothelWork(worker);
     }
 
@@ -34,7 +34,8 @@ internal static class BrothelArea
 
         if (worker.isRestrained)
         {
-            if (BrothelRestraints.GetDevice(worker) == null)
+            if (BrothelRestraints.GetDevice(worker) == null
+                || BrothelBusinessRules.GetCurrentPlayerBranch(worker) != BrothelBusinessRules.ActivePlayerBranch)
             {
                 yield break;
             }
@@ -93,15 +94,15 @@ internal static class BrothelRestraints
 {
     internal static bool IsAtPlayerHome()
     {
-        return EClass._map != null && EClass.pc?.homeBranch != null
-            && EClass.pc.homeBranch.owner == EClass._zone;
+        return BrothelBusinessRules.ActivePlayerBranch != null;
     }
 
     internal static TraitShackle GetDevice(Chara worker)
     {
         if (worker == null || !worker.isRestrained || !worker.IsAliveInCurrentZone
             || !worker.IsPCFaction || worker.IsPC || worker.IsPCParty || worker.IsMultisize
-            || worker.host != null || worker.bio.IsUnderAge(worker) || !IsAtPlayerHome())
+            || worker.host != null || worker.bio.IsUnderAge(worker) || !IsAtPlayerHome()
+            || BrothelBusinessRules.GetCurrentPlayerBranch(worker) != BrothelBusinessRules.ActivePlayerBranch)
         {
             return null;
         }
@@ -120,6 +121,7 @@ internal static class BrothelRestraints
     internal static bool IsWorking(Chara worker)
     {
         return GetDevice(worker) != null
+            && BrothelBusinessRules.GetCurrentPlayerBranch(worker) == BrothelBusinessRules.ActivePlayerBranch
             && BrothelArea.Boards().Any(board => BrothelArea.Contains(BrothelArea.Points((TraitSpotBrothel)board.trait), worker.pos));
     }
 
@@ -131,7 +133,7 @@ internal static class BrothelRestraints
             return false;
         }
 
-        if (BrothelArea.Boards().Any(board => BrothelArea.Contains(BrothelArea.Points((TraitSpotBrothel)board.trait), worker.pos)))
+        if (IsWorking(worker))
         {
             BrothelWorkerSettings.InitializeRestraint(worker, device);
             worker.SetAI(new BrothelRestrainedAction(device));

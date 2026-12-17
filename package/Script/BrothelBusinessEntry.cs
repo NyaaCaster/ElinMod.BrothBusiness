@@ -11,7 +11,8 @@ internal static class BrothelBusinessEntry
     private static readonly TypeInfo[] CustomTraits =
     {
         typeof(TraitSpotBrothel).GetTypeInfo(),
-        typeof(TraitBrothelBusiness).GetTypeInfo()
+        typeof(TraitBrothelBusiness).GetTypeInfo(),
+        typeof(TraitBookBrothelLedger).GetTypeInfo()
     };
     private static Harmony harmony;
 
@@ -27,7 +28,7 @@ internal static class BrothelBusinessEntry
             harmony = new Harmony(HarmonyId);
             RegisterCustomTrait();
             harmony.PatchAll(Assembly.GetExecutingAssembly());
-            Debug.Log("[BrothelBusiness] P4 script entry loaded.");
+            Debug.Log("[BrothelBusiness] P5 script entry loaded.");
         }
         catch (System.Exception exception)
         {
@@ -44,7 +45,7 @@ internal static class BrothelBusinessEntry
         harmony?.UnpatchSelf();
         harmony = null;
         UnregisterCustomTrait();
-        Debug.Log("[BrothelBusiness] P4 script entry unloaded.");
+        Debug.Log("[BrothelBusiness] P5 script entry unloaded.");
     }
 
     private static void RegisterCustomTrait()

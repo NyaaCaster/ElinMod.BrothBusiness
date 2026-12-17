@@ -17,7 +17,7 @@ internal sealed class BrothelRestockAction : AIAct
         return worker != null && !worker.isRestrained && worker.IsAliveInCurrentZone
             && !worker.IsInCombat && !worker.bio.IsUnderAge(worker) && !worker.IsPCParty
             && BrothelRestraints.IsAtPlayerHome()
-            && BrothelBusinessRules.GetCurrentPlayerBranch(worker) == EClass.pc.homeBranch
+            && BrothelBusinessRules.GetCurrentPlayerBranch(worker) == BrothelBusinessRules.ActivePlayerBranch
             && BrothelBusinessRules.HasBrothelWork(worker);
     }
 

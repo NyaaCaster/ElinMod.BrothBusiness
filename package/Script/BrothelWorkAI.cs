@@ -266,12 +266,15 @@ internal static class BrothelServiceSessions
 
     internal static bool Register(AI_Fuck action, Chara worker, Chara guest, Thing board, TraitShackle restraint = null)
     {
-        if (IsReserved(guest) || IsWorkerReserved(worker))
+        FactionBranch branch = BrothelBusinessRules.ActivePlayerBranch;
+        if (branch == null || BrothelBusinessRules.GetCurrentPlayerBranch(worker) != branch
+            || !IsEligibleGuest(guest, branch) || !BrothelArea.IsBoard(board)
+            || IsReserved(guest) || IsWorkerReserved(worker))
         {
             return false;
         }
 
-        Sessions.Add(action, new ServiceSession(worker, guest, board, restraint));
+        Sessions.Add(action, new ServiceSession(worker, guest, board, restraint, branch));
         Guests.Remove(guest);
         Guests.Add(guest, new WeakReference<AI_Fuck>(action));
         Workers.Remove(worker);
@@ -299,7 +302,7 @@ internal static class BrothelServiceSessions
 
     internal static bool CanSelectGuest(Chara guest, bool newlyIdle = false)
     {
-        return IsEligibleGuest(guest, EClass.pc?.homeBranch)
+        return IsEligibleGuest(guest, BrothelBusinessRules.ActivePlayerBranch)
             && (newlyIdle || guest.ai?.Current?.IsIdle == true) && !IsReserved(guest);
     }
 
@@ -328,13 +331,13 @@ internal static class BrothelServiceSessions
 
     internal sealed class ServiceSession
     {
-        public ServiceSession(Chara worker, Chara guest, Thing board, TraitShackle restraint)
+        public ServiceSession(Chara worker, Chara guest, Thing board, TraitShackle restraint, FactionBranch branch)
         {
             Worker = worker;
             Guest = guest;
             Board = board;
             BoardPosition = board.pos.Copy();
-            Branch = EClass.pc.homeBranch;
+            Branch = branch;
             Restraint = restraint;
             AssignedUid = BrothelWorkerSettings.BoardUid(worker);
         }
@@ -356,7 +359,8 @@ internal static class BrothelServiceSessions
 
         public bool IsValid(bool requireAdjacent = false, bool requireGuestInArea = true)
         {
-            if (Completed || Branch != EClass.pc?.homeBranch || Branch?.owner != EClass._zone
+            if (Completed || Branch != BrothelBusinessRules.ActivePlayerBranch
+                || BrothelBusinessRules.GetCurrentPlayerBranch(Worker) != Branch
                 || !Worker.IsAliveInCurrentZone || Worker.IsPCParty || Worker.IsInCombat
                 || Worker.bio.IsUnderAge(Worker) || !IsEligibleGuest(Guest, Branch)
                 || Guest.IsHostile(Worker) || !BrothelArea.IsBoard(Board)
@@ -366,7 +370,7 @@ internal static class BrothelServiceSessions
             }
 
             if (Restraint == null
-                ? Worker.isRestrained || BrothelBusinessRules.GetCurrentPlayerBranch(Worker) != Branch
+                ? Worker.isRestrained
                     || !BrothelBusinessRules.HasBrothelWork(Worker)
                     || !Started && BrothelWorkerSettings.BoardUid(Worker) != AssignedUid
                 : BrothelRestraints.GetDevice(Worker) != Restraint)

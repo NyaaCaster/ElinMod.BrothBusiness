@@ -95,23 +95,30 @@ internal static class BrothelMerchant
         new Product("990003", 1),
         new Product(BrothelSupplies.PillId, 2),
         new Product(BrothelSupplies.CondomId, 3),
+        new Product(BrothelLedger.Id, 5, isItem: true),
         new Product(null, 10)
     };
 
     internal sealed class Product
     {
         private readonly string recipeId;
+        private readonly string itemId;
         internal int Price { get; }
-        internal string Target => recipeId ?? BrothelBusinessRules.PolicyId.ToString();
+        internal string Target => itemId ?? recipeId ?? BrothelBusinessRules.PolicyId.ToString();
 
-        internal Product(string recipeId, int price)
+        internal Product(string id, int price, bool isItem = false)
         {
-            this.recipeId = recipeId;
+            itemId = isItem ? id : null;
+            recipeId = isItem ? null : id;
             Price = price;
         }
 
         internal bool Matches(Thing book)
         {
+            if (itemId != null)
+            {
+                return book?.id == itemId;
+            }
             return book != null && (recipeId == null
                 ? book.id == "book_plan" && book.refVal == BrothelBusinessRules.PolicyId
                 : book.id == "rp_random" && book.GetStr(53) == recipeId);
@@ -119,6 +126,10 @@ internal static class BrothelMerchant
 
         internal Thing Create()
         {
+            if (itemId != null)
+            {
+                return ThingGen.Create(itemId);
+            }
             return recipeId == null
                 ? ThingGen.CreatePlan(BrothelBusinessRules.PolicyId)
                 : ThingGen.CreateRecipe(recipeId);

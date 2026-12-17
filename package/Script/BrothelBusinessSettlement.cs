@@ -22,14 +22,14 @@ internal static class BrothelBusinessRules
 
     internal static FactionBranch GetCurrentPlayerBranch(Chara worker)
     {
-        FactionBranch branch = worker == null ? null : worker.homeBranch;
-        if (branch == null || EClass.pc == null || branch != EClass.pc.homeBranch)
-        {
-            return null;
-        }
-
-        return branch;
+        return worker?.IsPCFaction == true && IsPlayerBranch(worker.homeBranch) ? worker.homeBranch : null;
     }
+
+    internal static bool IsPlayerBranch(FactionBranch branch)
+        => EClass.pc != null && branch?.owner?.IsPCFaction == true;
+
+    internal static FactionBranch ActivePlayerBranch
+        => EClass._map != null && IsPlayerBranch(EClass._zone?.branch) ? EClass._zone.branch : null;
 
     internal static bool IsPolicyActive(FactionBranch branch)
     {
@@ -242,7 +242,8 @@ internal static class BrothelFinishPatch
         branch.incomeShop += (int)amount;
         try
         {
-            WriteTradeLog(state.Session, (int)amount);
+            BrothelText rating = BrothelBusinessStatistics.RecordService(worker, branch, state.Session.Service);
+            WriteTradeLog(state.Session, (int)amount, rating);
             var products = new BrothelServiceProducts();
             products.Roll(state.Session.Service, state.Session.Supply);
             products.Store(worker, effect: true);
@@ -253,11 +254,11 @@ internal static class BrothelFinishPatch
         }
     }
 
-    private static void WriteTradeLog(BrothelServiceSessions.ServiceSession session, int amount)
+    private static void WriteTradeLog(BrothelServiceSessions.ServiceSession session, int amount, BrothelText rating)
     {
         try
         {
-            Msg.SayRaw(TradeLogText(session, amount));
+            Msg.SayRaw(TradeLogText(session, amount, rating));
         }
         catch (Exception exception)
         {
@@ -265,7 +266,7 @@ internal static class BrothelFinishPatch
         }
         try
         {
-            session.Branch.LogRaw(TradeLogText(session, amount));
+            session.Branch.LogRaw(TradeLogText(session, amount, rating));
         }
         catch (Exception exception)
         {
@@ -274,14 +275,15 @@ internal static class BrothelFinishPatch
     }
 
     private static readonly BrothelText TradeTemplate = new(
-        "{0}花费{3}购买了{1}的『{2}』服务。",
-        "{0} paid {3} for {1}'s {2} service.",
-        "{0}は{1}の「{2}」サービスに{3}を支払った。");
+        "{0}花费{3}购买了{1}的『{2}』服务。评价：{4}",
+        "{0} paid {3} for {1}'s {2} service. Rating: {4}",
+        "{0}は{1}の「{2}」サービスに{3}を支払った。評価：{4}");
 
-    private static string TradeLogText(BrothelServiceSessions.ServiceSession session, int amount)
+    private static string TradeLogText(BrothelServiceSessions.ServiceSession session, int amount, BrothelText rating)
     {
         return string.Format(TradeTemplate.Value, session.Guest.Name, session.Worker.Name,
-            session.Service.Name.Value, Lang._currency(amount, "money"));
+            session.Service.Name.Value, Lang._currency(amount, "money"),
+            rating.Value);
     }
 
     private sealed class FinishState
@@ -304,8 +306,8 @@ internal static class BrothelDailyOutcomePatch
 {
     private static void Postfix(FactionBranch __instance, VirtualDate date)
     {
-        if (date.IsRealTime || EClass.pc == null || __instance != EClass.pc.homeBranch
-            || EClass._zone != __instance.owner || EClass._map == null)
+        if (date.IsRealTime || !BrothelBusinessRules.IsPlayerBranch(__instance)
+            || __instance.owner != EClass._zone || EClass._map == null)
         {
             return;
         }
@@ -332,7 +334,8 @@ internal static class BrothelDailyOutcomePatch
             .ToArray();
         foreach (Chara worker in workers)
         {
-            if (worker == null || worker.IsPC || worker.IsPCParty || worker.isDead || !worker.ExistsOnMap
+            if (BrothelBusinessRules.GetCurrentPlayerBranch(worker) != branch
+                || worker.IsPC || worker.IsPCParty || worker.isDead || !worker.ExistsOnMap
                 || worker.currentZone != branch.owner || worker.bio.IsUnderAge(worker))
             {
                 continue;
@@ -370,6 +373,7 @@ internal static class BrothelDailyOutcomePatch
             for (int i = 0; i < wholeCount; i++)
             {
                 var service = choices[EClass.rnd(choices.Length)];
+                BrothelBusinessStatistics.RecordService(worker, branch, service);
                 products.Roll(service, BrothelSupplies.Consume(worker));
             }
             products.Store(worker, effect: false);
