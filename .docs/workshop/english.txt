@@ -1,6 +1,11 @@
 [h1]BrothelBusiness[/h1]
 Run a brothel at your home in Elin. Find [b]Catherine, the Brothel Master[/b], near the mayor of Derphy. She sells crafting recipes, the license plan, and a ledger.
 
+[h2]Update[/h2]
+[list]
+[*]Residents assigned to [b]Clean[/b] or [b]Chore[/b] can now haul the new [b]Semen[/b] item. It follows the same hauling rules as milk.
+[/list]
+
 [h2]What's new[/h2]
 [list]
 [*][b]Whore[/b] — Adult residents earn income by serving visitors.
