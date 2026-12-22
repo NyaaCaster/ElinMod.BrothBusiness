@@ -8,7 +8,7 @@ internal static class BrothelArea
 {
     internal static bool IsBoard(Thing board)
     {
-        return board != null && board.id == "990003" && board.ExistsOnMap && board.IsInstalled
+        return board != null && board.id == "nyaa_thing_brothel_sign" && board.ExistsOnMap && board.IsInstalled
             && board.trait is TraitSpotBrothel;
     }
 

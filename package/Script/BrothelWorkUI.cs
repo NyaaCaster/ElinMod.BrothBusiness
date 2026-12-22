@@ -394,7 +394,8 @@ internal static class BrothelWorkTooltipPatch
 
     private static void WriteDependency(Hobby hobby, UITooltip tooltip, Chara worker)
     {
-        if (hobby.id == BrothelBusinessRules.WorkId && EClass.sources.things.map.TryGetValue("990003", out var sign))
+        if (hobby.id == BrothelBusinessRules.WorkId
+            && EClass.sources.things.map.TryGetValue("nyaa_thing_brothel_sign", out var sign))
         {
             bool found = BrothelArea.WorkBoards(worker).Any();
             string name = sign.GetName().ToTitleCase().TagColor(found ? FontColor.Good : FontColor.Warning);

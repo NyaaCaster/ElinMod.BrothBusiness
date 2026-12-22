@@ -16,15 +16,15 @@ BrothelBusiness 为 Elin 家园增加风俗店经营玩法，包含风俗店许�
 
 ## 道具与政策 ID
 
-以下物品 ID 可用于游戏控制台的物品生成命令。先启用作弊，再使用 `spawn <ID>`，例如 `spawn 990005`。
+以下物品 ID 可用于游戏控制台的物品生成命令。先启用作弊，再使用 `spawn <ID>`，例如 `spawn nyaa_thing_condom`。
 
 | 内容 | ID | 控制台示例 |
 | --- | --- | --- |
-| 风俗店立牌 | `990003` | `spawn 990003` |
-| 精液 | `990004` | `spawn 990004` |
-| 安全套 | `990005` | `spawn 990005` |
-| 避孕药 | `990006` | `spawn 990006` |
-| 风俗店账本 | `990007` | `spawn 990007` |
+| 风俗店立牌 | `nyaa_thing_brothel_sign` | `spawn nyaa_thing_brothel_sign` |
+| 精液 | `nyaa_thing_semen` | `spawn nyaa_thing_semen` |
+| 安全套 | `nyaa_thing_condom` | `spawn nyaa_thing_condom` |
+| 避孕药 | `nyaa_thing_contraceptive_pill` | `spawn nyaa_thing_contraceptive_pill` |
+| 风俗店账本 | `nyaa_thing_brothel_ledger` | `spawn nyaa_thing_brothel_ledger` |
 | 风俗业工作 | `990001` | 工作数据 ID，不是物品 |
 | 风俗店许可证 | `990002` | 政策数据 ID，不是物品 |
 
@@ -34,12 +34,16 @@ BrothelBusiness 为 Elin 家园增加风俗店经营玩法，包含风俗店许�
 
 | 内容 | 创建表达式 |
 | --- | --- |
-| 风俗店立牌配方 | `EClass.pc.AddThing(ThingGen.CreateRecipe("990003"));` |
-| 避孕药配方 | `EClass.pc.AddThing(ThingGen.CreateRecipe("990006"));` |
-| 安全套配方 | `EClass.pc.AddThing(ThingGen.CreateRecipe("990005"));` |
+| 风俗店立牌配方 | `EClass.pc.AddThing(ThingGen.CreateRecipe("nyaa_thing_brothel_sign"));` |
+| 避孕药配方 | `EClass.pc.AddThing(ThingGen.CreateRecipe("nyaa_thing_contraceptive_pill"));` |
+| 安全套配方 | `EClass.pc.AddThing(ThingGen.CreateRecipe("nyaa_thing_condom"));` |
 | 风俗店许可证计划书 | `EClass.pc.AddThing(ThingGen.CreatePlan(990002));` |
 
 需要先在游戏控制台启用作弊。将表中表达式提交给游戏内的 C# 求值功能执行。配方材料为：风俗店立牌使用原版立牌材料，避孕药使用空瓶与任意奶类，安全套使用任意奶类与蘑菇类材料。许可证计划书阅读后解锁政策。
+
+## ID 迁移
+
+本版本将五个 Thing ID 从数字形式改为带 Mod 前缀的字符串。旧存档中的物品、配方书及已记录配方引用会在载入时迁移。居民工作 `990001` 和风俗店许可证 `990002` 保持原 ID。
 
 ## 制作与出售
 

@@ -10,9 +10,9 @@ internal enum BrothelSupply
 
 internal static class BrothelSupplies
 {
-    internal const string SemenId = "990004";
-    internal const string CondomId = "990005";
-    internal const string PillId = "990006";
+    internal const string SemenId = "nyaa_thing_semen";
+    internal const string CondomId = "nyaa_thing_condom";
+    internal const string PillId = "nyaa_thing_contraceptive_pill";
 
     internal static bool Matches(Thing item, string id)
     {

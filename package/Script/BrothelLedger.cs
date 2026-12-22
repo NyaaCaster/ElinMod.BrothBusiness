@@ -1,6 +1,6 @@
 internal static class BrothelLedger
 {
-    internal const string Id = "990007";
+    internal const string Id = "nyaa_thing_brothel_ledger";
 }
 
 public class TraitBookBrothelLedger : TraitBookRoster

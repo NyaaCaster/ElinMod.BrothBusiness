@@ -92,7 +92,7 @@ internal static class BrothelMerchant
 
     internal static readonly Product[] Products =
     {
-        new Product("990003", 1),
+        new Product("nyaa_thing_brothel_sign", 1),
         new Product(BrothelSupplies.PillId, 2),
         new Product(BrothelSupplies.CondomId, 3),
         new Product(BrothelLedger.Id, 5, isItem: true),

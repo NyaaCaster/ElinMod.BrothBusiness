@@ -28,6 +28,11 @@ internal static class BrothelBusinessEntry
             harmony = new Harmony(HarmonyId);
             RegisterCustomTrait();
             harmony.PatchAll(Assembly.GetExecutingAssembly());
+            int migrated = BrothelThingIdMigration.MigrateRecipeReferences();
+            if (migrated > 0)
+            {
+                Debug.Log("[BrothelBusiness] Migrated " + migrated + " legacy recipe references during script load.");
+            }
             Debug.Log("[BrothelBusiness] P5 script entry loaded.");
         }
         catch (System.Exception exception)
